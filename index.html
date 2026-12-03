@@ -19,6 +19,8 @@
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Chart.js CDN -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- ExcelJS CDN (Export XLSX Rapi dengan Tabel, Border & Format Angka) -->
+  <script src="https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js"></script>
   <!-- Paho MQTT WebSocket Client CDN -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/paho-mqtt/1.0.1/mqttws31.min.js"></script>
 
@@ -564,11 +566,11 @@
         </div>
       </div>
       <div class="flex items-center gap-2">
-        <button id="btnExportCSV" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold text-xs transition flex items-center gap-1.5">
+        <button id="btnExportCSV" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold text-xs transition flex items-center gap-1.5">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/>
           </svg>
-          <span>Export CSV</span>
+          <span>Export Excel (.xlsx)</span>
         </button>
         <button id="btnCloseHistory" class="text-slate-400 hover:text-white p-1 rounded">
           <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg>
@@ -578,22 +580,24 @@
 
     <!-- Telemetry Table -->
     <div class="mt-4 overflow-x-auto custom-scroll max-h-96 border border-[#182b24] rounded-xl">
-      <table class="w-full text-xs text-left border-collapse">
-        <thead class="bg-[#08100d] sticky top-0 text-slate-400 font-mono border-b border-[#182b24]">
+      <table class="w-full text-xs text-left border-collapse tabular-nums">
+        <thead class="bg-[#08100d] sticky top-0 text-slate-300 font-mono border-b border-[#182b24] z-10">
           <tr>
-            <th class="py-3 px-3">Waktu</th>
-            <th class="py-3 px-3">Thot (&deg;C)</th>
-            <th class="py-3 px-3">Tcold (&deg;C)</th>
-            <th class="py-3 px-3">&Delta;T (&deg;C)</th>
-            <th class="py-3 px-3">Tegangan (V)</th>
-            <th class="py-3 px-3">Arus (mA)</th>
-            <th class="py-3 px-3">Daya (mW)</th>
-            <th class="py-3 px-3">Daya (W)</th>
+            <th class="py-3 px-3 text-center border-r border-[#182b24]">No</th>
+            <th class="py-3 px-3 text-center border-r border-[#182b24]">Tanggal</th>
+            <th class="py-3 px-3 text-center border-r border-[#182b24]">Waktu</th>
+            <th class="py-3 px-3 text-right border-r border-[#182b24]">Thot (&deg;C)</th>
+            <th class="py-3 px-3 text-right border-r border-[#182b24]">Tcold (&deg;C)</th>
+            <th class="py-3 px-3 text-right border-r border-[#182b24]">&Delta;T (&deg;C)</th>
+            <th class="py-3 px-3 text-right border-r border-[#182b24]">Tegangan (V)</th>
+            <th class="py-3 px-3 text-right border-r border-[#182b24]">Arus (mA)</th>
+            <th class="py-3 px-3 text-right border-r border-[#182b24]">Daya (mW)</th>
+            <th class="py-3 px-3 text-right">Daya (W)</th>
           </tr>
         </thead>
         <tbody id="telemetryTableBody" class="divide-y divide-[#182b24] font-mono text-slate-300">
           <tr>
-            <td colspan="8" class="text-center py-8 text-slate-500">Menunggu data telemetri pertama dari ESP32...</td>
+            <td colspan="10" class="text-center py-8 text-slate-500">Menunggu data telemetri pertama dari ESP32...</td>
           </tr>
         </tbody>
       </table>
@@ -1044,6 +1048,10 @@
     // Process Incoming Telemetry
     function processTelemetryData(data) {
       const now = new Date();
+      const yyyy = now.getFullYear();
+      const mm = String(now.getMonth() + 1).padStart(2, '0');
+      const dd = String(now.getDate()).padStart(2, '0');
+      const dateStr = `${yyyy}-${mm}-${dd}`;
       const timeStr = now.toTimeString().split(' ')[0];
 
       const thot = data.thot !== null && data.thot !== undefined ? parseFloat(data.thot) : 0;
@@ -1117,9 +1125,9 @@
       mainChart.update('none');
 
       // History Record
-      const record = { timeStr, thot, tcold, deltaT, voltage, current, power, powerW };
+      const record = { dateStr, timeStr, thot, tcold, deltaT, voltage, current, power, powerW };
       historyData.unshift(record);
-      if (historyData.length > 100) historyData.pop();
+      if (historyData.length > 500) historyData.pop();
 
       dataCountEl.innerText = historyData.length;
       renderTable();
@@ -1128,49 +1136,234 @@
     function renderTable() {
       if (historyData.length === 0) return;
       let html = '';
-      historyData.slice(0, 15).forEach(row => {
+      historyData.slice(0, 50).forEach((row, idx) => {
+        const noUrut = historyData.length - idx;
         html += `
-          <tr class="hover:bg-[#13241e] transition-colors">
-            <td class="py-2.5 px-3 text-slate-400">${row.timeStr}</td>
-            <td class="py-2.5 px-3 text-red-400 font-semibold">${row.thot.toFixed(1)}</td>
-            <td class="py-2.5 px-3 text-sky-400 font-semibold">${row.tcold.toFixed(1)}</td>
-            <td class="py-2.5 px-3 text-amber-400 font-semibold">${row.deltaT.toFixed(1)}</td>
-            <td class="py-2.5 px-3 text-emerald-400 font-bold">${row.voltage.toFixed(3)}</td>
-            <td class="py-2.5 px-3 text-sky-300 font-bold">${row.current.toFixed(3)}</td>
-            <td class="py-2.5 px-3 text-emerald-300 font-bold">${row.power.toFixed(3)}</td>
-            <td class="py-2.5 px-3 text-slate-400">${row.powerW.toFixed(6)}</td>
+          <tr class="even:bg-[#0b1410] hover:bg-[#13241e] transition-colors">
+            <td class="py-2.5 px-3 text-center text-slate-500 border-r border-[#182b24]">${noUrut}</td>
+            <td class="py-2.5 px-3 text-center text-slate-400 border-r border-[#182b24] whitespace-nowrap">${row.dateStr}</td>
+            <td class="py-2.5 px-3 text-center text-slate-300 border-r border-[#182b24] whitespace-nowrap">${row.timeStr}</td>
+            <td class="py-2.5 px-3 text-right text-red-400 font-semibold border-r border-[#182b24]">${row.thot.toFixed(2)}</td>
+            <td class="py-2.5 px-3 text-right text-sky-400 font-semibold border-r border-[#182b24]">${row.tcold.toFixed(2)}</td>
+            <td class="py-2.5 px-3 text-right text-amber-400 font-semibold border-r border-[#182b24]">${row.deltaT.toFixed(2)}</td>
+            <td class="py-2.5 px-3 text-right text-emerald-400 font-bold border-r border-[#182b24]">${row.voltage.toFixed(3)}</td>
+            <td class="py-2.5 px-3 text-right text-sky-300 font-bold border-r border-[#182b24]">${row.current.toFixed(3)}</td>
+            <td class="py-2.5 px-3 text-right text-emerald-300 font-bold border-r border-[#182b24]">${row.power.toFixed(3)}</td>
+            <td class="py-2.5 px-3 text-right text-slate-400">${row.powerW.toFixed(6)}</td>
           </tr>
         `;
       });
       telemetryTableBody.innerHTML = html;
     }
 
-    // Export CSV
-    document.getElementById('btnExportCSV').addEventListener('click', () => {
+    // Export Excel (.xlsx) dengan Tabel Rapi, Border, Styling & Fallback CSV (sep=;)
+    document.getElementById('btnExportCSV').addEventListener('click', async () => {
       if (historyData.length === 0) {
         alert("Belum ada data telemetri untuk diexport!");
         return;
       }
-      let csv = "Timestamp,Thot (C),Tcold (C),Delta_T (C),Voltage (V),Current (mA),Power (mW),Power (W)\n";
-      historyData.slice().reverse().forEach(row => {
-        csv += `${row.timeStr},${row.thot},${row.tcold},${row.deltaT},${row.voltage},${row.current},${row.power},${row.powerW}\n`;
+
+      const rowsChronological = historyData.slice().reverse();
+      const nowExport = new Date();
+      const fileDate = `${nowExport.getFullYear()}-${String(nowExport.getMonth() + 1).padStart(2, '0')}-${String(nowExport.getDate()).padStart(2, '0')}`;
+
+      // Jika ExcelJS tersedia, buat file Excel .xlsx asli yang rapi
+      if (typeof ExcelJS !== 'undefined') {
+        try {
+          const workbook = new ExcelJS.Workbook();
+          workbook.creator = 'RICE-TEG Energy Monitoring';
+          workbook.created = new Date();
+
+          const sheet = workbook.addWorksheet('Telemetri RICE-TEG', {
+            views: [{ state: 'frozen', ySplit: 4 }]
+          });
+
+          // 1. Judul & Subjudul Laporan
+          sheet.mergeCells('A1:J1');
+          const titleCell = sheet.getCell('A1');
+          titleCell.value = 'LAPORAN DATA TELEMETRI RICE-TEG ENERGY MONITORING';
+          titleCell.font = { name: 'Calibri', size: 14, bold: true, color: { argb: 'FFFFFFFF' } };
+          titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0F3D2E' } };
+          titleCell.alignment = { vertical: 'middle', horizontal: 'center' };
+          sheet.getRow(1).height = 28;
+
+          sheet.mergeCells('A2:J2');
+          const subCell = sheet.getCell('A2');
+          const exportTime = new Date().toLocaleString('id-ID');
+          subCell.value = `Sistem Pemanenan Energi Panas Sekam Padi  |  Waktu Export: ${exportTime}  |  Total Sampel: ${rowsChronological.length}`;
+          subCell.font = { name: 'Calibri', size: 10, italic: true, color: { argb: 'FF0F3D2E' } };
+          subCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE6F4EF' } };
+          subCell.alignment = { vertical: 'middle', horizontal: 'center' };
+          sheet.getRow(2).height = 20;
+
+          sheet.getRow(3).height = 8;
+
+          // 2. Pengaturan Lebar Kolom
+          sheet.columns = [
+            { key: 'no', width: 7 },
+            { key: 'tanggal', width: 14 },
+            { key: 'waktu', width: 12 },
+            { key: 'thot', width: 18 },
+            { key: 'tcold', width: 18 },
+            { key: 'deltaT', width: 15 },
+            { key: 'voltage', width: 16 },
+            { key: 'current', width: 15 },
+            { key: 'power', width: 16 },
+            { key: 'powerW', width: 17 }
+          ];
+
+          // 3. Header Tabel (Baris 4)
+          const headers = [
+            'No',
+            'Tanggal',
+            'Waktu',
+            'Suhu Panas / Thot (°C)',
+            'Suhu Dingin / Tcold (°C)',
+            'Delta T (°C)',
+            'Tegangan (V)',
+            'Arus (mA)',
+            'Daya (mW)',
+            'Daya (W)'
+          ];
+          const headerRow = sheet.getRow(4);
+          headerRow.values = headers;
+          headerRow.height = 28;
+          headerRow.eachCell((cell) => {
+            cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF14532D' } };
+            cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+            cell.border = {
+              top: { style: 'thin', color: { argb: 'FF064E3B' } },
+              left: { style: 'thin', color: { argb: 'FF064E3B' } },
+              bottom: { style: 'medium', color: { argb: 'FF064E3B' } },
+              right: { style: 'thin', color: { argb: 'FF064E3B' } }
+            };
+          });
+
+          sheet.autoFilter = { from: 'A4', to: 'J4' };
+
+          // 4. Baris Data
+          const startDataRow = 5;
+          rowsChronological.forEach((row, index) => {
+            const r = sheet.addRow([
+              index + 1,
+              row.dateStr || fileDate,
+              row.timeStr,
+              Number(row.thot.toFixed(2)),
+              Number(row.tcold.toFixed(2)),
+              Number(row.deltaT.toFixed(2)),
+              Number(row.voltage.toFixed(3)),
+              Number(row.current.toFixed(3)),
+              Number(row.power.toFixed(3)),
+              Number(row.powerW.toFixed(6))
+            ]);
+            r.height = 20;
+            const isEven = index % 2 === 1;
+            const rowBg = isEven ? 'FFF0FDF4' : 'FFFFFFFF';
+
+            r.eachCell((cell, colNumber) => {
+              cell.font = { name: 'Calibri', size: 10.5, color: { argb: 'FF0F172A' } };
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: rowBg } };
+              cell.border = {
+                top: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+                left: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+                bottom: { style: 'thin', color: { argb: 'FFCBD5E1' } },
+                right: { style: 'thin', color: { argb: 'FFCBD5E1' } }
+              };
+
+              if (colNumber <= 3) {
+                cell.alignment = { vertical: 'middle', horizontal: 'center' };
+              } else {
+                cell.alignment = { vertical: 'middle', horizontal: 'right' };
+                if (colNumber >= 4 && colNumber <= 6) cell.numFmt = '0.00';
+                else if (colNumber >= 7 && colNumber <= 9) cell.numFmt = '0.000';
+                else if (colNumber === 10) cell.numFmt = '0.000000';
+              }
+            });
+          });
+
+          const endDataRow = startDataRow + rowsChronological.length - 1;
+
+          // 5. Baris Ringkasan Statistik (Rata-rata & Maksimum)
+          const addSummaryRow = (label, formulaFn, bgColor) => {
+            const sumRow = sheet.addRow([
+              label,
+              '',
+              '',
+              { formula: `${formulaFn}(D${startDataRow}:D${endDataRow})` },
+              { formula: `${formulaFn}(E${startDataRow}:E${endDataRow})` },
+              { formula: `${formulaFn}(F${startDataRow}:F${endDataRow})` },
+              { formula: `${formulaFn}(G${startDataRow}:G${endDataRow})` },
+              { formula: `${formulaFn}(H${startDataRow}:H${endDataRow})` },
+              { formula: `${formulaFn}(I${startDataRow}:I${endDataRow})` },
+              { formula: `${formulaFn}(J${startDataRow}:J${endDataRow})` }
+            ]);
+            sheet.mergeCells(`A${sumRow.number}:C${sumRow.number}`);
+            sumRow.height = 22;
+            sumRow.eachCell((cell, colNumber) => {
+              cell.font = { name: 'Calibri', size: 10.5, bold: true, color: { argb: 'FF064E3B' } };
+              cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgColor } };
+              cell.border = {
+                top: { style: 'medium', color: { argb: 'FF059669' } },
+                left: { style: 'thin', color: { argb: 'FF94A3B8' } },
+                bottom: { style: 'thin', color: { argb: 'FF94A3B8' } },
+                right: { style: 'thin', color: { argb: 'FF94A3B8' } }
+              };
+              if (colNumber <= 3) {
+                cell.alignment = { vertical: 'middle', horizontal: 'center' };
+              } else {
+                cell.alignment = { vertical: 'middle', horizontal: 'right' };
+                if (colNumber >= 4 && colNumber <= 6) cell.numFmt = '0.00';
+                else if (colNumber >= 7 && colNumber <= 9) cell.numFmt = '0.000';
+                else if (colNumber === 10) cell.numFmt = '0.000000';
+              }
+            });
+          };
+
+          addSummaryRow('RATA-RATA', 'AVERAGE', 'FFD1FAE5');
+          addSummaryRow('MAKSIMUM', 'MAX', 'FFA7F3D0');
+
+          const buffer = await workbook.xlsx.writeBuffer();
+          const blob = new Blob([buffer], {
+            type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+          });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = `Laporan_RiceTEG_${fileDate}.xlsx`;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          URL.revokeObjectURL(url);
+          return;
+        } catch (err) {
+          console.warn('[Export XLSX] Gagal membuat XLSX, beralih ke CSV rapi:', err);
+        }
+      }
+
+      // Fallback CSV Rapi (Pakai BOM UTF-8 & sep=; agar Excel Indonesia otomatis memisahkan kolom)
+      let csv = "\uFEFFsep=;\r\n";
+      csv += "No;Tanggal;Waktu;Suhu Panas (C);Suhu Dingin (C);Delta T (C);Tegangan (V);Arus (mA);Daya (mW);Daya (W)\r\n";
+      rowsChronological.forEach((row, index) => {
+        csv += `${index + 1};${row.dateStr || fileDate};${row.timeStr};${row.thot.toFixed(2)};${row.tcold.toFixed(2)};${row.deltaT.toFixed(2)};${row.voltage.toFixed(3)};${row.current.toFixed(3)};${row.power.toFixed(3)};${row.powerW.toFixed(6)}\r\n`;
       });
 
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.setAttribute("href", url);
-      link.setAttribute("download", `RiceTEG_Telemetry_${new Date().toISOString().slice(0,10)}.csv`);
+      link.setAttribute("download", `Laporan_RiceTEG_${fileDate}.csv`);
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      URL.revokeObjectURL(url);
     });
 
     // Reset Table
     document.getElementById('btnClearData').addEventListener('click', () => {
       historyData.length = 0;
       dataCountEl.innerText = '0';
-      telemetryTableBody.innerHTML = '<tr><td colspan="8" class="text-center py-8 text-slate-500">Data telah direset. Menunggu paket data berikutnya...</td></tr>';
+      telemetryTableBody.innerHTML = '<tr><td colspan="10" class="text-center py-8 text-slate-500">Data telah direset. Menunggu paket data berikutnya...</td></tr>';
     });
 
     // Apply Config
