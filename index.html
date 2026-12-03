@@ -428,16 +428,19 @@
                 <span class="font-bold text-white font-mono"><span id="valEfficiency">--</span> %</span>
               </div>
 
-              <!-- Item 5: Baterai (Tegangan Bus) -->
+              <!-- Item 5: Baterai Li-Ion -->
               <div class="flex items-center justify-between">
                 <div class="flex items-center gap-3">
                   <svg class="w-5 h-5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                     <rect x="2" y="7" width="16" height="10" rx="2" ry="2"/>
                     <line x1="22" y1="11" x2="22" y2="13"/>
                   </svg>
-                  <span class="text-slate-300">Baterai</span>
+                  <span class="text-slate-300">Baterai Li-Ion</span>
                 </div>
-                <span class="font-bold text-white font-mono"><span id="valBattery">0.00</span> V</span>
+                <span class="font-bold text-white font-mono">
+                  <span id="valBattery">--</span> V
+                  <span id="valBatteryPct" class="text-xs text-emerald-400 font-normal ml-1"></span>
+                </span>
               </div>
             </div>
           </div>
@@ -723,6 +726,18 @@
           <div class="bg-[#0f1a16] p-1.5 rounded border border-[#182b24]">Mode: <strong class="text-slate-300">16V 400mA</strong></div>
         </div>
       </div>
+
+      <!-- Baterai Li-Ion -->
+      <div class="p-3 bg-[#08100d] rounded-xl border border-emerald-900/40">
+        <div class="font-semibold text-emerald-400 text-xs mb-1.5 flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Sensor Baterai Li-Ion 3.7V (Pembagi Tegangan 1:1)
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 font-mono text-[11px]">
+          <div class="bg-[#0f1a16] p-1.5 rounded border border-[#182b24]">ADC Pin: <strong class="text-emerald-300">GPIO 34</strong></div>
+          <div class="bg-[#0f1a16] p-1.5 rounded border border-[#182b24]">R1 & R2: <strong class="text-slate-300">10k&Omega; + 10k&Omega;</strong></div>
+          <div class="bg-[#0f1a16] p-1.5 rounded border border-[#182b24]">Sumber: <strong class="text-slate-300">B+ Modul Cas</strong></div>
+        </div>
+      </div>
     </div>
 
     <div class="mt-5 flex justify-end">
@@ -934,6 +949,7 @@
     const valTcold = document.getElementById('valTcold');
     const valEfficiency = document.getElementById('valEfficiency');
     const valBattery = document.getElementById('valBattery');
+    const valBatteryPct = document.getElementById('valBatteryPct');
 
     const valSummaryPower = document.getElementById('valSummaryPower');
     const valSummaryEff = document.getElementById('valSummaryEff');
@@ -1095,9 +1111,18 @@
       valEfficiency.innerText = calcEff.toFixed(1);
       valSummaryEff.innerText = calcEff.toFixed(1);
 
-      // Baterai / Vbus
-      const calcBat = (voltage > 0 ? (3.7 + (voltage * 0.2)) : 4.12);
-      valBattery.innerText = calcBat.toFixed(2);
+      // Baterai Li-Ion Asli dari ESP32 (GPIO 34)
+      if (data.battery !== null && data.battery !== undefined && !isNaN(parseFloat(data.battery))) {
+        const batVal = parseFloat(data.battery);
+        valBattery.innerText = batVal.toFixed(2);
+        const pct = (data.battery_pct !== null && data.battery_pct !== undefined)
+          ? parseInt(data.battery_pct)
+          : Math.round(Math.min(Math.max(((batVal - 3.2) / (4.2 - 3.2)) * 100, 0), 100));
+        if (valBatteryPct) valBatteryPct.innerText = `(${pct}%)`;
+      } else {
+        valBattery.innerText = '--';
+        if (valBatteryPct) valBatteryPct.innerText = '';
+      }
 
       // Ringkasan Energi
       valSummaryPower.innerText = power.toFixed(3);
@@ -1412,7 +1437,9 @@
             current: curr,
             power: pwr,
             power_w: +(pwr / 1000).toFixed(6),
-            current_a: +(curr / 1000).toFixed(6)
+            current_a: +(curr / 1000).toFixed(6),
+            battery: 3.92,
+            battery_pct: 72
           });
         };
 

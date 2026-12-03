@@ -42,6 +42,14 @@ MAX6675 sensorPanas(MAX6675_SCK, MAX6675_CS, MAX6675_SO);
 OneWire oneWire(DS18B20_PIN);
 DallasTemperature sensorDingin(&oneWire);
 
+// Pembacaan Tegangan Baterai Li-Ion 3.7V (ADC1_CH6 = GPIO 34)
+// Wajib pakai pembagi tegangan 2 resistor sama besar (misal R1=10k, R2=10k)
+// dari B+ modul cas -> R1 -> GPIO 34 -> R2 -> GND
+#define BAT_ADC_PIN 34
+const float BAT_R1 = 10000.0; // Resistor dari B+ ke GPIO 34 (Ohm)
+const float BAT_R2 = 10000.0; // Resistor dari GPIO 34 ke GND (Ohm)
+const float BAT_CALIBRATION = 1.00; // Faktor koreksi jika selisih dengan multimeter
+
 // =================================================================
 // 3. INTERVAL PENGIRIMAN
 // =================================================================
@@ -50,6 +58,17 @@ const unsigned long INTERVAL_MS = 2500;
 
 // Pembulatan 2 desimal
 double r2(double v) { return round(v * 100.0) / 100.0; }
+
+// Fungsi membaca tegangan baterai Li-Ion 1S (rata-rata 16 sampel)
+float bacaTeganganBaterai() {
+  uint32_t totalMv = 0;
+  for (int i = 0; i < 16; i++) {
+    totalMv += analogReadMilliVolts(BAT_ADC_PIN);
+    delay(2);
+  }
+  float adcVolt = (totalMv / 16.0) / 1000.0;
+  return adcVolt * ((BAT_R1 + BAT_R2) / BAT_R2) * BAT_CALIBRATION;
+}
 
 // =================================================================
 // FUNGSI KONEKSI WIFI & MQTT
@@ -142,6 +161,11 @@ void setup() {
   Serial.println("[OK] MAX6675 diinisialisasi (SCK:18, CS:5, SO:19)");
   Serial.println("[OK] DS18B20 diinisialisasi (Pin 14)");
 
+  // Sensor tegangan baterai Li-Ion 3.7V (ADC1 GPIO 34 + pembagi tegangan 1:1)
+  analogReadResolution(12);
+  analogSetPinAttenuation(BAT_ADC_PIN, ADC_11db);
+  Serial.println("[OK] ADC Baterai Li-Ion siap di GPIO 34");
+
   // WiFi & MQTT
   setupWiFi();
   client.setServer(mqtt_server, mqtt_port);
@@ -209,6 +233,16 @@ void loop() {
     }
 
     // -------------------------------------------------------------
+    // 2b. BACA TEGANGAN BATERAI LI-ION 3.7V (GPIO 34)
+    // -------------------------------------------------------------
+    float vBat = bacaTeganganBaterai();
+    bool batValid = (vBat >= 2.20 && vBat <= 4.60);
+    int batPct = 0;
+    if (batValid) {
+      batPct = (int)round(constrain((vBat - 3.20) / (4.20 - 3.20) * 100.0, 0.0, 100.0));
+    }
+
+    // -------------------------------------------------------------
     // 3. TAMPILKAN KE SERIAL MONITOR
     // -------------------------------------------------------------
     Serial.println();
@@ -238,13 +272,19 @@ void loop() {
       Serial.println("INA219 tidak terdeteksi, data listrik dilewati");
     }
 
+    if (batValid) {
+      Serial.printf("Baterai Li-Ion     : %.2f V (%d%%)\n", vBat, batPct);
+    } else {
+      Serial.printf("Baterai Li-Ion     : Belum terhubung di GPIO 34 (terbaca %.2f V)\n", vBat);
+    }
+
 // -------------------------------------------------------------
 // 4. SUSUN JSON (nilai tidak valid dikirim sebagai null)
 // -------------------------------------------------------------
 #if ARDUINOJSON_VERSION_MAJOR >= 7
     JsonDocument doc;
 #else
-    StaticJsonDocument<384> doc;
+    StaticJsonDocument<512> doc;
 #endif
 
     if (panasValid)
@@ -274,7 +314,15 @@ void loop() {
       doc["power_w"] = nullptr;
     }
 
-    char buffer[384];
+    if (batValid) {
+      doc["battery"] = r2(vBat);
+      doc["battery_pct"] = batPct;
+    } else {
+      doc["battery"] = nullptr;
+      doc["battery_pct"] = nullptr;
+    }
+
+    char buffer[512];
     serializeJson(doc, buffer, sizeof(buffer));
 
     if (client.connected()) {
