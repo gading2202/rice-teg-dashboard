@@ -535,7 +535,7 @@
 
           <div class="mt-3 text-[11px] text-slate-500 font-mono flex items-center justify-between">
             <span>Broker: broker.hivemq.com</span>
-            <span class="text-emerald-500">Live JSON</span>
+            <span class="text-emerald-500">Live JSON &middot; 5s</span>
           </div>
         </div>
 
@@ -903,9 +903,14 @@
     });
 
     // ---------------------------------------------------------
-    // E. MQTT CLIENT LOGIC
+    // E. MQTT CLIENT LOGIC (Pengambilan data setiap 5 detik)
     // ---------------------------------------------------------
+    const FETCH_INTERVAL_MS = 5000;
     let mqttClient = null;
+    let latestTelemetryPayload = null;
+    let hasNewTelemetry = false;
+    let lastTelemetryProcessTime = 0;
+
     let prevVoltage = 0;
     let prevCurrent = 0;
     let prevDeltaT = 0;
@@ -980,11 +985,31 @@
       mqttClient.onMessageArrived = (message) => {
         try {
           const data = JSON.parse(message.payloadString);
-          processTelemetryData(data);
+          const nowMs = Date.now();
+
+          if (lastTelemetryProcessTime === 0 || (nowMs - lastTelemetryProcessTime >= FETCH_INTERVAL_MS)) {
+            lastTelemetryProcessTime = nowMs;
+            hasNewTelemetry = false;
+            processTelemetryData(data);
+          } else {
+            latestTelemetryPayload = data;
+            hasNewTelemetry = true;
+          }
         } catch (err) {
           console.warn('[MQTT] Format bukan JSON:', message.payloadString);
         }
       };
+
+      // Scheduler pengecekan data masuk agar update tetap 5 detik sekali
+      if (!window.__telemetrySamplingTimer) {
+        window.__telemetrySamplingTimer = setInterval(() => {
+          if (hasNewTelemetry && latestTelemetryPayload !== null && (Date.now() - lastTelemetryProcessTime >= FETCH_INTERVAL_MS)) {
+            lastTelemetryProcessTime = Date.now();
+            hasNewTelemetry = false;
+            processTelemetryData(latestTelemetryPayload);
+          }
+        }, 500);
+      }
 
       const options = {
         timeout: 6,
@@ -1199,7 +1224,7 @@
         };
 
         runStep();
-        simInterval = setInterval(runStep, 2000);
+        simInterval = setInterval(runStep, FETCH_INTERVAL_MS);
       }
     });
 
