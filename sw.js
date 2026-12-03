@@ -1,5 +1,5 @@
 // Service Worker for Rice-TEG PWA
-const CACHE_NAME = 'rice-teg-pwa-v5';
+const CACHE_NAME = 'rice-teg-pwa-v6';
 const STATIC_ASSETS = [
   './',
   './index.html',

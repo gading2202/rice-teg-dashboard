@@ -1048,8 +1048,8 @@
       const current = data.current !== null && data.current !== undefined ? parseFloat(data.current) : 0; // mA
       const power = data.power !== null && data.power !== undefined ? parseFloat(data.power) : (voltage * current); // mW
 
-      const currentA = data.current_a !== undefined ? parseFloat(data.current_a) : (current / 1000.0);
-      const powerW = data.power_w !== undefined ? parseFloat(data.power_w) : (power / 1000.0);
+      const currentA = (data.current_a !== null && data.current_a !== undefined) ? parseFloat(data.current_a) : (current / 1000.0);
+      const powerW = (data.power_w !== null && data.power_w !== undefined) ? parseFloat(data.power_w) : (power / 1000.0);
 
       // Deltas
       const dV = voltage - prevVoltage;
